@@ -1,0 +1,11 @@
+# One Yahoo Finance ticker per line. NSE stocks end in .NS, BSE in .BO.
+# Use with:  python run_scan.py --universe watchlist.example.txt
+^NSEI
+^NSEBANK
+RELIANCE.NS
+HDFCBANK.NS
+TATASTEEL.NS
+^GSPC
+^NDX
+NVDA
+AAPL
