@@ -1,0 +1,88 @@
+# Breakout scanner: scheduled scans + trade log + website on GitHub Pages.
+# Setup steps are in README.md ("Put it on GitHub").
+name: scanner
+
+on:
+  schedule:
+    - cron: "20 1 * * *"     # 06:50 IST / 01:20 UTC - after the US close and the crypto daily close
+    - cron: "20 6 * * 1-5"   # 11:50 IST - India mid-session (hourly candles)
+    - cron: "50 10 * * 1-5"  # 16:20 IST - after the NSE close
+    - cron: "20 16 * * 1-5"  # US morning (hourly candles)
+    - cron: "40 21 * * 1-5"  # after the NYSE close
+    - cron: "20 13 * * 0,6"  # weekend crypto
+    - cron: "0 3 * * 0"      # Sunday - refresh the backtest + confidence calibration
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "scan = normal run, backtest = rebuild calibration first (do this once at setup)"
+        type: choice
+        options: [scan, backtest]
+        default: scan
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: scanner
+  cancel-in-progress: false
+
+env:
+  UNIVERSE: ${{ vars.UNIVERSE || 'all' }}
+  TIMEFRAMES: ${{ vars.TIMEFRAMES || '1h,1d,1wk' }}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Backtest (weekly, or when asked)
+        if: github.event.schedule == '0 3 * * 0' || github.event.inputs.job == 'backtest' || hashFiles('state/calibration.json') == ''
+        run: |
+          python run_backtest.py --universe "$UNIVERSE" --timeframes "$TIMEFRAMES" \
+            --calibration state/calibration.json --trades-json state/backtest_trades.json --out reports
+
+      - name: Scan, update trade log, build site
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: |
+          python run_scan.py --universe "$UNIVERSE" --timeframes "$TIMEFRAMES" --site site \
+            --ledger state/ledger.csv --calibration state/calibration.json \
+            --backtest-trades state/backtest_trades.json --telegram
+
+      - name: Save trade log and calibration
+        run: |
+          git config user.name "scanner-bot"
+          git config user.email "scanner-bot@users.noreply.github.com"
+          git add state
+          git commit -m "Scan $(date -u +'%Y-%m-%d %H:%M') UTC" || echo "nothing to commit"
+          git pull --rebase --autostash || true
+          git push
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-${{ github.run_id }}
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 14
