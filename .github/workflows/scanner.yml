@@ -70,7 +70,7 @@ jobs:
           python - <<'EOF'
           import json
           d = json.load(open('site/data/latest.json'))
-          d['signals'] = [s for s in d['signals'] if s.get('age', 99) <= 3 and s.get('tf') != '1h']
+          d['signals'] = [s for s in d['signals'] if s.get('age', 99) <= 3 and s.get('tf') in ('4h', '1d', '1wk')]
           json.dump(d, open('state/latest.json', 'w'), separators=(',', ':'))
           EOF
           git add state
