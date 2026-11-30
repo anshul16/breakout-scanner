@@ -60,6 +60,24 @@ jobs:
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: |
           python run_scan.py --universe "$UNIVERSE" --timeframes "$TIMEFRAMES" --site site \
+
+      - name: Send approval pack to Telegram
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          case "${{ github.event.schedule }}" in
+            "5 8 * * 1-5")  PACK=midday ;;
+            "50 10 * * 1-5") PACK=main ;;
+            "40 21 * * 1-5") PACK=us ;;
+            "20 1 * * *")   [ "$(date -u +%u)" = "6" ] && PACK=weekend || PACK= ;;
+            *) [ "${{ github.event_name }}" = "workflow_dispatch" ] && PACK=main || PACK= ;;
+          esac
+          if [ -n "$PACK" ]; then
+            sudo apt-get install -y -qq fonts-inter > /dev/null 2>&1 || true
+            python tools/build_pack.py --data site/data/latest.json --pack "$PACK" --out pack --telegram
+          fi
             --ledger state/ledger.csv --calibration state/calibration.json \
             --backtest-trades state/backtest_trades.json --telegram
 
