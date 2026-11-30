@@ -310,6 +310,10 @@ function initSignals() {
     const s = S.find(x => x.id === b.dataset.copylv); const t0 = b.textContent;
     try { await navigator.clipboard.writeText(levelsText(s)); b.textContent = 'Copied'; } catch (err) { b.textContent = 'Copy blocked'; }
     setTimeout(() => b.textContent = t0, 1500); }, true);
+  $('tbody').addEventListener('click', e => { if (e.target.id !== 'tvl-save') return; e.stopPropagation();
+    const raw = $('tvl').value.trim(), id = layoutId(raw);
+    if (raw && !id) { $('tvl-msg').textContent = 'That doesn\'t look like a layout link. Open the layout in TradingView and copy the address, e.g. https://www.tradingview.com/chart/AbCd1234/'; return; }
+    TVL = id; store.set('tvlayout', TVL); update(false); updQty(); }, true);
   $('tbody').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr.s')) e.target.click(); });
   $('tbody').addEventListener('input', e => { if (e.target.id === 'cap') { CAP = +e.target.value; store.set('capital', CAP) }
     if (e.target.id === 'rp') { RISKP = +e.target.value; store.set('riskpct', RISKP) } updQty(); });
@@ -426,9 +430,13 @@ function detailRow(s) {
       <span class="dn">Stop-loss</span><b class="dn">${num(s.sl)} (${num(s.risk_pct, 1)}%)</b><span class="up">Target 1</span><b class="up">${num(s.t1)} (${num(s.rr1, 1)}R)</b>
       <span class="up">Target 2</span><b class="up">${num(s.t2)} (${num(s.rr2, 1)}R)</b>
       <span>Targets based on</span><b>${esc(s.target_basis || '')}</b></div>
-    <div class="row" style="margin:12px 0 4px"><a class="btn" href="${esc(s.tv_url)}" target="_blank" rel="noopener" style="text-decoration:none">Open in TradingView ↗</a>
+    <div class="row" style="margin:12px 0 4px"><a class="btn" href="${esc(tvLink(s.tv_url))}" target="_blank" rel="noopener" style="text-decoration:none">Open in TradingView ↗</a>
       <button class="btn" data-copylv="${esc(s.id)}">Copy levels &amp; drawing points</button></div>
     <div class="sub">${esc(s.tv)} · opens in your own TradingView login, on the same timeframe. Add the indicator <b>Breakout Scanner – Pattern Lines</b> (Indicators → My scripts) once and it draws the pattern lines and levels for you, or draw them yourself from the copied points.</div>
+    <div class="calc" style="grid-template-columns:1fr auto;align-items:end"><div><label for="tvl">TradingView layout to open (paste its link)</label>
+      <input type="text" id="tvl" placeholder="https://www.tradingview.com/chart/AbCd1234/" value="${esc(tvLayout() ? 'https://www.tradingview.com/chart/' + tvLayout() + '/' : '')}"></div>
+      <button class="btn" id="tvl-save">Save</button></div>
+    <div class="sub" id="tvl-msg">${tvLayout() ? 'Links open your layout ' + esc(tvLayout()) + (TVL === null && D.meta.tv_layout ? ' (set for everyone in GitHub).' : ' (saved in this browser).') : 'No layout set: TradingView opens whichever layout you used last.'}</div>
     <h3>Position size</h3>
     <div class="calc"><div><label for="cap">Capital</label><input type="number" id="cap" value="${CAP}"></div>
       <div><label for="rp">Risk per trade %</label><input type="number" id="rp" step="0.25" value="${RISKP}"></div></div>
@@ -444,6 +452,11 @@ function detailRow(s) {
       <span>Pattern out-of-sample</span><b>${st && st.oos_trades ? st.oos_trades + ' trades, ' + sgn(st.oos_expectancy_r) + 'R' : '–'}</b></div>
   </div></div></td></tr>`;
 }
+// ---- TradingView layout: every link opens this saved layout instead of the last one used ----
+const layoutId = v => { const m = /\/chart\/([A-Za-z0-9]{6,12})/.exec(String(v || '')) || /^\s*([A-Za-z0-9]{6,12})\s*$/.exec(String(v || '')); return m ? m[1] : ''; };
+let TVL = store.get('tvlayout', null);
+const tvLayout = () => TVL !== null ? TVL : layoutId(D.meta.tv_layout);
+const tvLink = url => { const id = tvLayout(); return id ? String(url).replace('/chart/?', `/chart/${id}/?`) : url; };
 function levelsText(s) {
   const f = v => num(v, v > 1000 ? 1 : 2);
   return [`${s.name} (${s.tv}) · ${TFL[s.tf]} · ${s.pname} ${s.dir === 'LONG' ? 'breakout' : 'breakdown'} · ${fmtDate(s.date)}`,
@@ -570,7 +583,7 @@ function renderLog() {
     ['r', 'Result R'], ['ret_pct', 'Return %'], ['open_r', 'Open R'], ['bars', 'Bars'], ['mfe_r', 'MFE R'], ['mae_r', 'MAE R'], ['t2_hit', 'T2 reached', 'l'], ['score', 'Score'], ['conf', 'Conf.']];
   $('log-t').innerHTML = `<thead><tr>${H.map(([k, t, c]) => `<th class="${c || ''}" data-s="${k}" aria-sort="${k === sk ? (sd < 0 ? 'descending' : 'ascending') : 'none'}">${t}</th>`).join('')}</tr></thead><tbody>` +
     list.slice(0, LSHOW).map(r => `<tr><td class="l">${esc(fmtDate(r.signal_time))}${r.seen_age > 0 ? `<span class="sy">seen ${r.seen_age} bar${r.seen_age > 1 ? 's' : ''} late</span>` : ''}</td>
-      <td class="l"><span class="nm">${esc(r.name)}</span><span class="sy">${esc(SEGL[r.segment] || r.segment)}${r.tv_url ? ` · <a href="${esc(r.tv_url)}" target="_blank" rel="noopener">TradingView ↗</a>` : ''}</span></td><td class="l">${esc(TFL[r.tf] || r.tf)}</td>
+      <td class="l"><span class="nm">${esc(r.name)}</span><span class="sy">${esc(SEGL[r.segment] || r.segment)}${r.tv_url ? ` · <a href="${esc(tvLink(r.tv_url))}" target="_blank" rel="noopener">TradingView ↗</a>` : ''}</span></td><td class="l">${esc(TFL[r.tf] || r.tf)}</td>
       <td class="l pat">${esc(r.pname)}</td><td class="l">${dirTag(r.dir)}</td>
       <td>${num(r.entry)}</td><td class="dn">${num(r.sl)}</td><td class="up">${num(r.t1)}</td><td class="up">${num(r.t2)}</td>
       <td class="l"><span class="tag st-${esc(String(r.status).split(' ')[0])}">${esc(r.status)}</span></td><td class="l">${esc(r.exit_time || '')}</td><td>${num(r.exit)}</td>

@@ -101,6 +101,7 @@ def main():
         updated=now_s + " UTC", universe=a.universe if len(a.universe) <= 60 else "custom list",
         symbols=len(symbols), timeframes=tfs, segments=SEGMENT_LABELS, counts=counts,
         calibrated=(cal or {}).get("_meta", {}).get("trades"), demo=a.source == "synthetic", disclaimer=DISCLAIMER,
+        tv_layout=os.getenv("TV_LAYOUT", "").strip(),
         line=f"Updated {now_s} UTC · {len(symbols)} symbols · timeframes: {', '.join(TIMEFRAMES[t]['label'] for t in tfs)}"
              + (f" · confidence calibrated on {cal['_meta'].get('trades')} backtest trades" if cal and "_meta" in cal
                 else " · no backtest calibration yet")
