@@ -61,6 +61,8 @@ jobs:
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: |
           python run_scan.py --universe "$UNIVERSE" --timeframes "$TIMEFRAMES" --site site \
+            --ledger state/ledger.csv --calibration state/calibration.json \
+            --backtest-trades state/backtest_trades.json --telegram
 
       - name: Send approval pack to Telegram
         continue-on-error: true
@@ -79,9 +81,7 @@ jobs:
             sudo apt-get install -y -qq fonts-inter > /dev/null 2>&1 || true
             python tools/build_pack.py --data site/data/latest.json --pack "$PACK" --out pack --telegram
           fi
-            --ledger state/ledger.csv --calibration state/calibration.json \
-            --backtest-trades state/backtest_trades.json --telegram
-
+          
       - name: Save trade log and calibration
         run: |
           git config user.name "scanner-bot"
