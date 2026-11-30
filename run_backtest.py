@@ -4,7 +4,7 @@ daily scan uses to turn a signal score into a confidence %.
 
 Examples
   python run_backtest.py                                        # Nifty 200 + Nasdaq 100 + indices, daily + weekly
-  python run_backtest.py --universe nifty500,sp500,indices --timeframes 1d,1wk,1h
+  python run_backtest.py --universe nifty500,sp500,indices --timeframes 4h,1d,1wk
   python run_backtest.py --universe watchlist.txt
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ def group_stats(t, cols):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--universe", default="all")
-    ap.add_argument("--timeframes", default="1h,1d,1wk", help="comma list of 1h,1d,1wk")
+    ap.add_argument("--timeframes", default="4h,1d,1wk", help="comma list of 4h,1d,1wk (1h also available)")
     ap.add_argument("--trades-json", help="also write a compact trade list for the dashboard's Performance tab")
     ap.add_argument("--source", default="yahoo", choices=["yahoo", "csv", "synthetic"])
     ap.add_argument("--csv-dir")

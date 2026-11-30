@@ -9,7 +9,7 @@ import sys
 
 import requests
 
-TF = {"1h": "1H", "1d": "1D", "1wk": "1W"}
+TF = {"1h": "1H", "4h": "4H", "1d": "1D", "1wk": "1W"}
 
 
 def _sig_line(r):

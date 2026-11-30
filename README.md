@@ -1,7 +1,7 @@
 # Breakout / Breakdown Scanner
 
 Scans **India F&O stocks, other Nifty 500 stocks (India cash), US stocks (S&P 500 + Nasdaq 100), the main
-commodity futures, the main Indian, US and global indices, and 15 large cryptocurrencies** on **hourly,
+commodity futures, the main Indian, US and global indices, and 15 large cryptocurrencies** on **4-hour,
 daily and weekly** candles, using 20 chart patterns. The results go to a website that updates itself
 several times a day:
 
@@ -78,9 +78,9 @@ The schedule (times in IST, all automatic):
 | When | What |
 |---|---|
 | 06:50 daily | after the US close and the crypto daily close |
-| 11:50 Mon–Fri | India mid-session (hourly candles) |
+| 13:35 Mon–Fri | India morning 4-hour candle (09:15–13:15) |
 | 16:20 Mon–Fri | after the NSE close |
-| 21:50 Mon–Fri | US morning (hourly candles) |
+| 00:15 Tue–Sat | US morning 4-hour candle (09:30–13:30 ET) |
 | 03:10 Tue–Sat | after the NYSE close |
 | 18:50 Sat & Sun | crypto |
 | Sunday 08:30 | backtest refresh and confidence recalibration |
@@ -92,12 +92,12 @@ then disappear, and the trade log is never based on half-formed bars.
 In **Settings → Secrets and variables → Actions → Variables**, add:
 * `UNIVERSE`, e.g. `india_fno,indices,commodities,crypto` (default `all`). Names: `india_fno`, `india_cash`,
   `india`, `us`, `sp500`, `nasdaq100`, `commodities`, `indices`, `crypto`, `all`.
-* `TIMEFRAMES`, e.g. `1d,1wk` (default `1h,1d,1wk`).
+* `TIMEFRAMES`, e.g. `1d,1wk` (default `4h,1d,1wk`; `1h` is also available).
 
 ### Private repo
 GitHub Pages from a private repo needs GitHub Pro (about $4 a month). Private repos also get only 2,000 free
-run-minutes a month, and this schedule uses roughly 1,500–2,000. To fit, delete the `11:50` and `21:50` lines
-in `.github/workflows/scanner.yml`, or set `TIMEFRAMES` to `1d,1wk`.
+run-minutes a month, and this schedule uses roughly 1,500–2,000. To fit, delete the `5 8 * * 1-5` and `45 18 * * 1-5` lines
+in `.github/workflows/scanner.yml` (the 13:35 and 00:15 runs), or set `TIMEFRAMES` to `1d,1wk`.
 
 ### If something goes wrong
 * **Actions → the failed run → the red step** shows the error.
@@ -106,6 +106,15 @@ in `.github/workflows/scanner.yml`, or set `TIMEFRAMES` to `1d,1wk`.
 * Lots of "no data for N symbols": Yahoo was busy. The next run fills the gap.
 
 ---
+
+## TradingView
+* Every signal has an **Open in TradingView** button (your own login, same symbol and timeframe) and a
+  **Copy levels & drawing points** button.
+* `pine/breakout_scanner.pine` is a Pine Script indicator that draws the same kind of pattern lines (triangles,
+  wedges, rectangles, channels, flags, pennants), marks breakouts and breakdowns, and plots entry, stop-loss and
+  pattern-height targets, with alerts. It is saved in your TradingView account as **Breakout Scanner – Pattern
+  Lines**: in TradingView, choose **Indicators → My scripts** and add it once, and it stays on your layout for
+  every symbol. It runs independently inside TradingView, so its lines can occasionally differ from the website's.
 
 ## Other ways to run it
 * **Google Colab**: upload `Breakout_Scanner.ipynb` and click *Run all*. It produces the same page as a single
@@ -119,9 +128,9 @@ in `.github/workflows/scanner.yml`, or set `TIMEFRAMES` to `1d,1wk`.
 * Entry is the **open of the candle after the signal**. If it gaps past the stop or target, the trade is skipped ("No fill").
 * The stop-loss and Target 1 are fixed when the signal fires. If one candle touches both, the **stop counts first**.
 * The trade exits at the stop or at Target 1. Otherwise it exits at the close after the time limit: 20 candles
-  daily, 35 hourly, 12 weekly. Costs of 10 bps per side are deducted.
+  daily, 30 four-hour, 12 weekly. Costs of 10 bps per side are deducted.
 * **R** = profit divided by the initial risk (entry to stop). +2R means you made twice what you risked.
-* "Seen late" (hourly only) marks a signal that formed between two scheduled runs. Filter on "caught on their
+* "Seen late" (4-hour only) marks a signal that formed between two scheduled runs. Filter on "caught on their
   latest bar" for the fairest live numbers.
 
 Honest breakout systems usually win 35–55 % of trades. They make money because winners (about 2R) are bigger

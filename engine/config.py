@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, asdict
 # Timeframes: how data is fetched and which settings change per timeframe.
 TIMEFRAMES = {
     "1h":  dict(label="Hourly", interval="60m", scan_period="180d", bt_period="729d", resample=None),
+    "4h":  dict(label="4-hour", interval="60m", scan_period="420d", bt_period="729d", resample="4h"),
     "1d":  dict(label="Daily", interval="1d", scan_period="3y", bt_period="6y", resample=None),
     "1wk": dict(label="Weekly", interval="1d", scan_period="10y", bt_period="15y", resample="W-FRI"),
 }
@@ -20,6 +21,7 @@ TIMEFRAMES = {
 TF_OVERRIDES = {
     "1h": dict(hl52_lookback=0, max_hold_bars=35, min_avg_turnover=3e6, tl_lookback=200,
                pattern_max_bars=200, box_lookback=28, vol_avg_period=70, flag_max_bars=35, pole_bars=20),
+    "4h": dict(hl52_lookback=0, max_hold_bars=30, min_avg_turnover=1e7, vol_avg_period=40),
     "1d": dict(),
     "1wk": dict(hl52_lookback=52, max_hold_bars=12, min_avg_turnover=1e8, tl_lookback=120,
                 pattern_max_bars=120, box_lookback=10, vol_avg_period=20, pattern_min_bars=12,
@@ -107,7 +109,7 @@ class Config:
 
     # ---- live scan --------------------------------------------------------
     recent_bars: int = 10               # dashboard keeps signals from the last N bars (filter by age)
-    log_bars: dict = field(default_factory=lambda: {"1h": 30, "1d": 5, "1wk": 2})  # trade log picks up signals this fresh
+    log_bars: dict = field(default_factory=lambda: {"1h": 30, "4h": 12, "1d": 5, "1wk": 2})  # trade log picks up signals this fresh
     min_score: float = 0.0
     chart_bars: int = 130
 

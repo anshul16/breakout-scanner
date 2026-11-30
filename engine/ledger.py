@@ -21,7 +21,7 @@ FINAL = {"Target hit", "Stopped", "Time exit", "No fill"}
 COLUMNS = ["id", "sym", "name", "segment", "sector", "tf", "pattern", "pname", "dir", "with_bias", "trend_ok",
            "regime_ok", "shortable", "vol", "rsi", "score", "conf", "exp", "signal_time", "signal_close", "level",
            "sl", "t1", "t2", "risk_pct", "first_seen", "seen_age", "status", "entry_time", "entry", "exit_time",
-           "exit", "exit_reason", "r", "ret_pct", "bars", "mfe_r", "mae_r", "t2_hit", "last", "last_time", "open_r"]
+           "exit", "exit_reason", "r", "ret_pct", "bars", "mfe_r", "mae_r", "t2_hit", "last", "last_time", "open_r", "tv_url"]
 
 
 def load(path):
@@ -52,7 +52,7 @@ def add_signals(ledger, records, now):
             regime_ok=r["regime_ok"], shortable=r["shortable"], vol=r["vol"], rsi=r["rsi"], score=r["score"],
             conf=r["conf"], exp=r["exp"], signal_time=r["date"], signal_close=r["close"], level=r["level"],
             sl=r["sl"], t1=r["t1"], t2=r["t2"], risk_pct=r["risk_pct"], first_seen=now, seen_age=r["age"],
-            status="Waiting entry"))
+            status="Waiting entry", tv_url=r.get("tv_url")))
     if rows:
         new = pd.DataFrame(rows, columns=COLUMNS)
         ledger = new if ledger.empty else pd.concat([ledger, new], ignore_index=True)

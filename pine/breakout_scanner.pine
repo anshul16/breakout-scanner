@@ -1,0 +1,225 @@
+//@version=6
+// Breakout Scanner – Pattern Lines
+// Draws the same two-line patterns the scanner looks for (triangles, wedges, rectangles,
+// channels, broadening formations, flags and pennants), marks the first close through a
+// line on above-average volume, and plots entry, stop-loss and pattern-height targets.
+// It runs independently inside TradingView, so a line can differ slightly from the
+// scanner's website. Treat the website as the record and this as the drawing aid.
+indicator("Breakout Scanner – Pattern Lines", shorttitle = "BO Scanner", overlay = true, max_lines_count = 500, max_labels_count = 500, max_bars_back = 500)
+
+// ───── inputs ─────
+grpP = "Pattern"
+k          = input.int(5, "Swing pivot length (bars each side)", minval = 2, group = grpP)
+minSpan    = input.int(15, "Min pattern length (bars)", minval = 5, group = grpP)
+maxSpan    = input.int(150, "Max pattern length (bars)", minval = 20, maxval = 400, group = grpP)
+minGap     = input.int(5, "Min bars between two pivots on a line", minval = 2, group = grpP)
+maxAge     = input.int(40, "Pattern expires this many bars after its last pivot", group = grpP)
+flatAtr    = input.float(1.0, "A line is flat if it moves less than (ATR)", step = 0.1, group = grpP)
+tolPct     = input.float(0.5, "Closes may poke through a line by (%)", step = 0.1, group = grpP) / 100
+grpB = "Breakout"
+bufPct     = input.float(0.2, "Close beyond the line by at least (%)", step = 0.05, group = grpB) / 100
+volMult    = input.float(1.3, "Volume at least × average", step = 0.1, group = grpB)
+volLen     = input.int(50, "Volume average length", group = grpB)
+grpT = "Stop & targets"
+t1Mult     = input.float(1.0, "Target 1 = pattern height ×", step = 0.1, group = grpT)
+t2Mult     = input.float(1.618, "Target 2 = pattern height ×", step = 0.1, group = grpT)
+stopFrac   = input.float(0.5, "Stop at most this share of the height back inside", step = 0.05, group = grpT)
+minStopAtr = input.float(0.75, "Min stop distance (ATR)", step = 0.05, group = grpT)
+maxStopAtr = input.float(2.5, "Max stop distance (ATR)", step = 0.1, group = grpT)
+minRR      = input.float(1.0, "Skip if Target 1 is closer than × risk", step = 0.1, group = grpT)
+grpD = "Display"
+showLive   = input.bool(true, "Show the current, unbroken pattern", group = grpD)
+showLevels = input.bool(true, "Show entry / stop / targets", group = grpD)
+keepN      = input.int(6, "Keep the last N signals on the chart", minval = 1, maxval = 40, group = grpD)
+levelLen   = input.int(15, "Level lines extend (bars)", minval = 3, group = grpD)
+colUp      = input.color(#0a8a4a, "Breakout colour", group = grpD)
+colDn      = input.color(#e4002b, "Breakdown colour", group = grpD)
+colPat     = input.color(#c47c00, "Pattern line colour", group = grpD)
+
+// ───── series computed on every bar ─────
+atr    = ta.atr(14)
+volSma = ta.sma(volume, volLen)
+volAvg = volSma[1]
+noVol  = na(volume) or nz(volSma) == 0
+volOk  = noVol or na(volAvg) or volume >= volAvg * volMult
+lo6    = ta.lowest(low, 6)
+hi6    = ta.highest(high, 6)
+ph     = ta.pivothigh(high, k, k)
+pl     = ta.pivotlow(low, k, k)
+
+// ───── swing points (last two highs, last two lows) ─────
+var int   hx1 = na
+var float hy1 = na
+var int   hx2 = na
+var float hy2 = na
+var int   lx1 = na
+var float ly1 = na
+var int   lx2 = na
+var float ly2 = na
+newPivot = false
+if not na(ph) and (na(hx2) or bar_index - k - hx2 > k)
+    hx1 := hx2
+    hy1 := hy2
+    hx2 := bar_index - k
+    hy2 := ph
+    newPivot := true
+if not na(pl) and (na(lx2) or bar_index - k - lx2 > k)
+    lx1 := lx2
+    ly1 := ly2
+    lx2 := bar_index - k
+    ly2 := pl
+    newPivot := true
+
+upperAt(int x) => hy2 + (hy2 - hy1) / (hx2 - hx1) * (x - hx2)
+lowerAt(int x) => ly2 + (ly2 - ly1) / (lx2 - lx1) * (x - lx2)
+
+classify(float du, float dl, float ratio) =>
+    gu = math.abs(du) < flatAtr ? 0 : du > 0 ? 1 : -1
+    gl = math.abs(dl) < flatAtr ? 0 : dl > 0 ? 1 : -1
+    string res = na
+    if ratio > 1.4
+        res := gu >= 0 and gl <= 0 and not (gu == 0 and gl == 0) ? "Broadening formation" : na
+    else if ratio < 0.7
+        res := gu == 0 and gl == 1 ? "Ascending triangle" : gu == -1 and gl == 0 ? "Descending triangle" : gu == -1 and gl == 1 ? "Symmetrical triangle" : gu == -1 and gl == -1 ? "Falling wedge" : gu == 1 and gl == 1 ? "Rising wedge" : na
+    else
+        res := gu == 0 and gl == 0 ? "Rectangle" : gu == 1 and gl == 1 ? "Ascending channel" : gu == -1 and gl == -1 ? "Descending channel" : na
+    res
+
+// ───── pattern state: built when a new pivot is confirmed ─────
+var bool   valid  = false
+var string kind   = na
+var int    x0     = na
+var float  height = na
+var bool   isFlag = false
+if newPivot
+    valid := false
+    if not na(hx1) and not na(lx1) and hx2 - hx1 >= minGap and lx2 - lx1 >= minGap
+        int start = math.min(hx1, lx1)
+        int span  = bar_index - start
+        float a   = atr[1]
+        if span >= minSpan and span <= maxSpan and a > 0
+            bool intact = true
+            for j = 1 to span
+                int x = bar_index - j
+                if close[j] > upperAt(x) * (1 + tolPct) or close[j] < lowerAt(x) * (1 - tolPct)
+                    intact := false
+                    break
+            float w0 = upperAt(start) - lowerAt(start)
+            float wt = upperAt(bar_index) - lowerAt(bar_index)
+            if intact and w0 > 0 and wt >= 0.5 * a
+                float su = (hy2 - hy1) / (hx2 - hx1)
+                float sl = (ly2 - ly1) / (lx2 - lx1)
+                string kd = classify(su * span / a, sl * span / a, wt / w0)
+                float h = w0
+                bool flag = false
+                if not na(kd) and span <= 25 and bar_index - start + 15 <= 499
+                    float pole = close[bar_index - start] - close[bar_index - start + 15]
+                    if pole >= 4 * a and (kd == "Descending channel" or kd == "Falling wedge" or kd == "Rectangle")
+                        kd := "Bull flag"
+                        h := pole
+                        flag := true
+                    else if pole <= -4 * a and (kd == "Ascending channel" or kd == "Rising wedge" or kd == "Rectangle")
+                        kd := "Bear flag"
+                        h := -pole
+                        flag := true
+                    else if math.abs(pole) >= 4 * a and kd == "Symmetrical triangle"
+                        kd := "Pennant"
+                        h := math.abs(pole)
+                        flag := true
+                if not na(kd)
+                    valid  := true
+                    kind   := kd
+                    x0     := start
+                    height := h
+                    isFlag := flag
+
+drawLevel(float price, string txt, color col, string sty) =>
+    ln = line.new(bar_index, price, bar_index + levelLen, price, color = col, width = 1, style = sty)
+    lb = label.new(bar_index + levelLen, price, txt + " " + str.tostring(price, format.mintick), style = label.style_label_left, color = color.new(col, 85), textcolor = col, size = size.small)
+    [ln, lb]
+
+// ───── breakout / breakdown ─────
+var array<line>  allLines  = array.new<line>()
+var array<label> allLabels = array.new<label>()
+var array<int>   nLines    = array.new<int>()
+var array<int>   nLabels   = array.new<int>()
+sigUp = false
+sigDn = false
+
+if valid and bar_index - math.max(hx2, lx2) > maxAge
+    valid := false
+
+if valid
+    float u  = upperAt(bar_index)
+    float l  = lowerAt(bar_index)
+    float up = upperAt(bar_index - 1)
+    float lp = lowerAt(bar_index - 1)
+    int dir = close > u * (1 + bufPct) and close[1] <= up * (1 + tolPct) ? 1 : close < l * (1 - bufPct) and close[1] >= lp * (1 - tolPct) ? -1 : 0
+    if dir == 0 and (close > u * (1 + tolPct) or close < l * (1 - tolPct))
+        valid := false
+    else if dir != 0
+        valid := false
+        if volOk and atr > 0
+            float level  = dir == 1 ? u : l
+            float swingLvl = dir == 1 ? lo6 : hi6
+            float sl = swingLvl - dir * 0.1 * atr
+            float mid = level - dir * stopFrac * height
+            sl := dir == 1 ? math.max(sl, mid) : math.min(sl, mid)
+            sl := dir == 1 ? math.min(math.max(sl, close - maxStopAtr * atr), close - minStopAtr * atr) : math.max(math.min(sl, close + maxStopAtr * atr), close + minStopAtr * atr)
+            float risk = math.abs(close - sl)
+            float t1 = level + dir * height * (isFlag ? 0.5 : t1Mult)
+            float t2 = level + dir * height * (isFlag ? 1.0 : t2Mult)
+            float rr = (t1 - close) * dir / risk
+            if rr >= minRR
+                sigUp := dir == 1
+                sigDn := dir == -1
+                color c = dir == 1 ? colUp : colDn
+                int nl = 0
+                int nb = 0
+                allLines.push(line.new(hx1, hy1, bar_index, u, color = colPat, width = 2))
+                allLines.push(line.new(lx1, ly1, bar_index, l, color = colPat, width = 2))
+                nl += 2
+                allLabels.push(label.new(bar_index, dir == 1 ? low : high, (dir == 1 ? "▲ " : "▼ ") + kind + (dir == 1 ? " breakout" : " breakdown") + "\nR:R " + str.tostring(rr, "#.0"), style = dir == 1 ? label.style_label_up : label.style_label_down, color = c, textcolor = color.white, size = size.small))
+                nb += 1
+                if showLevels
+                    [ln1, lb1] = drawLevel(close, "Entry", chart.fg_color, line.style_solid)
+                    [ln2, lb2] = drawLevel(sl, "SL", colDn, line.style_dashed)
+                    [ln3, lb3] = drawLevel(t1, "T1", colUp, line.style_dashed)
+                    [ln4, lb4] = drawLevel(t2, "T2", colUp, line.style_dashed)
+                    allLines.push(ln1)
+                    allLines.push(ln2)
+                    allLines.push(ln3)
+                    allLines.push(ln4)
+                    allLabels.push(lb1)
+                    allLabels.push(lb2)
+                    allLabels.push(lb3)
+                    allLabels.push(lb4)
+                    nl += 4
+                    nb += 4
+                nLines.push(nl)
+                nLabels.push(nb)
+                while nLines.size() > keepN
+                    int dl = nLines.shift()
+                    for i = 1 to dl
+                        allLines.shift().delete()
+                    int db = nLabels.shift()
+                    for i = 1 to db
+                        allLabels.shift().delete()
+
+// ───── the pattern that is forming now ─────
+var line liveU = na
+var line liveL = na
+if barstate.islast
+    liveU.delete()
+    liveL.delete()
+    if showLive and valid
+        liveU := line.new(hx1, hy1, bar_index, upperAt(bar_index), color = color.new(colPat, 30), width = 1, style = line.style_dashed)
+        liveL := line.new(lx1, ly1, bar_index, lowerAt(bar_index), color = color.new(colPat, 30), width = 1, style = line.style_dashed)
+
+alertcondition(sigUp, "Pattern breakout", "{{ticker}} {{interval}}: pattern breakout at {{close}}")
+alertcondition(sigDn, "Pattern breakdown", "{{ticker}} {{interval}}: pattern breakdown at {{close}}")
+
+// values in the Data Window (and for alerts / screeners): 1 on a signal bar
+plot(sigUp ? 1 : 0, "Breakout signal", display = display.data_window)
+plot(sigDn ? 1 : 0, "Breakdown signal", display = display.data_window)
+plot(valid ? 1 : 0, "Pattern forming", display = display.data_window)

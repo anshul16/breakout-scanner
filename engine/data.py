@@ -117,6 +117,44 @@ def synthetic(symbols, bars=1500, seed=7):
     return out
 
 
+def resample_4h(df, region, now=None):
+    """Four-hour candles from hourly ones.
+
+    Exchange sessions (India, US, Europe, Asia) are split per trading day into
+    blocks of four hourly bars: NSE 09:15-13:15 and 13:15-15:30 IST, NYSE
+    09:30-13:30 and 13:30-16:00 ET. 24-hour markets (crypto, commodity futures)
+    use clock blocks 00-04, 04-08 ... UTC. A `slot` column records the position
+    in the day, so volume is compared with the same slot on earlier days.
+    The last candle is dropped while it is still forming."""
+    from .universe import SESSION_CLOSE_UTC
+    if df.empty:
+        return df
+    now = now or pd.Timestamp.utcnow().tz_localize(None)
+    d = df.copy()
+    if region in ("crypto", "commodities"):
+        key = d.index.floor("4h")
+        d["slot"] = (key.hour // 4).astype(int)
+    else:
+        day = d.index.normalize()
+        rank = d.groupby(day).cumcount()
+        d["slot"] = (rank // 4).astype(int).to_numpy()
+        key = pd.Series(d.index, index=d.index).groupby([day, d["slot"].to_numpy()]).transform("first")
+    g = d.groupby(key)
+    out = g.agg(Open=("Open", "first"), High=("High", "max"), Low=("Low", "min"), Close=("Close", "last"),
+                Volume=("Volume", "sum"), slot=("slot", "first"))
+    out["n"] = g.size()
+    out.index.name = None
+    if len(out) and now is not None:
+        last_start, last_n = out.index[-1], out["n"].iat[-1]
+        if region in ("crypto", "commodities"):
+            done = now >= last_start + pd.Timedelta(hours=4)
+        else:
+            done = last_n >= 4 or now >= last_start.normalize() + pd.Timedelta(hours=SESSION_CLOSE_UTC.get(region, 22.0))
+        if not done:
+            out = out.iloc[:-1]
+    return out.drop(columns="n")
+
+
 def drop_incomplete(df, tf, region, now=None):
     """Remove the last bar if it is still forming, so signals and the trade log
     only ever use finished candles (scheduled runs can happen mid-session)."""
@@ -125,7 +163,7 @@ def drop_incomplete(df, tf, region, now=None):
         return df
     now = now or pd.Timestamp.utcnow().tz_localize(None)
     last = df.index[-1]
-    if tf == "1h":
+    if tf in ("1h", "60m"):
         end = last + pd.Timedelta(hours=1)
     else:
         end = last.normalize() + pd.Timedelta(hours=SESSION_CLOSE_UTC.get(region, 22.0))
@@ -143,13 +181,16 @@ def load(symbols, source, cfg, tf="1d", mode="scan", csv_dir=None, region_fn=Non
             raise SystemExit("--csv-dir is required with --source csv")
         data = load_csv_dir(symbols, csv_dir)
     elif source == "synthetic":
-        data = synthetic(symbols, bars=3000 if tf == "1wk" else 1500, seed={"1h": 3, "1d": 7, "1wk": 5}[tf])
+        data = synthetic(symbols, bars=3000 if tf == "1wk" else 1500, seed={"1h": 3, "4h": 4, "1d": 7, "1wk": 5}[tf])
     else:
         raise SystemExit(f"unknown data source {source}")
     live = source == "yahoo" and region_fn is not None
     if live:
-        base_tf = "1h" if tf == "1h" else "1d"
+        base_tf = "1h" if spec["interval"] == "60m" else "1d"
         data = {s: drop_incomplete(df, base_tf, region_fn(s), now) for s, df in data.items()}
+    if spec["resample"] == "4h":
+        rf = region_fn or (lambda _s: "us")
+        return {s: resample_4h(df, rf(s), now if live else None) for s, df in data.items()}
     if spec["resample"]:
         data = {s: resample(df, spec["resample"]) for s, df in data.items()}
         if live:

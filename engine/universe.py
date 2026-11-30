@@ -213,6 +213,40 @@ def uses_liquidity_filter(symbol):
     return segment_of(symbol) in ("india_fno", "india_cash", "us")
 
 
+TV_SYMBOL = {
+    "^NSEI": "NSE:NIFTY", "^NSEBANK": "NSE:BANKNIFTY", "^BSESN": "BSE:SENSEX", "^CNXIT": "NSE:CNXIT",
+    "NIFTY_FIN_SERVICE.NS": "NSE:CNXFINANCE", "^NSEMDCP50": "NSE:NIFTYMIDCAP50", "^CNXAUTO": "NSE:CNXAUTO",
+    "^CNXPHARMA": "NSE:CNXPHARMA", "^CNXMETAL": "NSE:CNXMETAL", "^CNXFMCG": "NSE:CNXFMCG", "^CNXENERGY": "NSE:CNXENERGY",
+    "^CNXREALTY": "NSE:CNXREALTY", "^CNXPSUBANK": "NSE:CNXPSUBANK", "^INDIAVIX": "NSE:INDIAVIX",
+    "^GSPC": "SP:SPX", "^NDX": "NASDAQ:NDX", "^DJI": "DJ:DJI", "^RUT": "TVC:RUT", "^VIX": "TVC:VIX", "^SOX": "NASDAQ:SOX",
+    "^FTSE": "TVC:UKX", "^GDAXI": "XETR:DAX", "^FCHI": "TVC:CAC40", "^STOXX50E": "TVC:SX5E", "^N225": "TVC:NI225",
+    "^HSI": "TVC:HSI", "000001.SS": "SSE:000001", "DX-Y.NYB": "TVC:DXY",
+    "GC=F": "COMEX:GC1!", "SI=F": "COMEX:SI1!", "PL=F": "NYMEX:PL1!", "HG=F": "COMEX:HG1!", "CL=F": "NYMEX:CL1!",
+    "BZ=F": "TVC:UKOIL", "NG=F": "NYMEX:NG1!", "RB=F": "NYMEX:RB1!", "HO=F": "NYMEX:HO1!", "ZC=F": "CBOT:ZC1!",
+    "ZW=F": "CBOT:ZW1!", "ZS=F": "CBOT:ZS1!", "KC=F": "ICEUS:KC1!", "SB=F": "ICEUS:SB1!", "CT=F": "ICEUS:CT1!",
+}
+TV_INTERVAL = {"1h": "60", "4h": "240", "1d": "D", "1wk": "W"}
+
+
+def tv_symbol(symbol):
+    """The same instrument in TradingView's EXCHANGE:TICKER form."""
+    if symbol in TV_SYMBOL:
+        return TV_SYMBOL[symbol]
+    s = symbol.upper()
+    if s.endswith(".NS"):
+        return "NSE:" + symbol[:-3]
+    if s.endswith(".BO"):
+        return "BSE:" + symbol[:-3]
+    if s.endswith("-USD"):
+        return "BINANCE:" + symbol[:-4] + "USDT"
+    return symbol.replace("-", ".")  # US stocks: TradingView picks the listing exchange
+
+
+def tv_url(symbol, tf):
+    from urllib.parse import quote
+    return f"https://www.tradingview.com/chart/?symbol={quote(tv_symbol(symbol))}&interval={TV_INTERVAL.get(tf, 'D')}"
+
+
 def _tag(syms, seg):
     for s in syms:
         SEGMENT.setdefault(s, seg)

@@ -9,7 +9,7 @@ Two output modes
 Only finished candles are used, so it is safe to run at any time of day.
 
 Examples
-  python run_scan.py --universe all --timeframes 1h,1d,1wk --site site --ledger state/ledger.csv
+  python run_scan.py --universe all --timeframes 4h,1d,1wk --site site --ledger state/ledger.csv
   python run_scan.py --universe india_fno,indices --html reports/scan.html
 """
 from __future__ import annotations
@@ -38,7 +38,7 @@ SCAN_BARS = 700
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--universe", default="all")
-    ap.add_argument("--timeframes", default="1h,1d,1wk")
+    ap.add_argument("--timeframes", default="4h,1d,1wk")
     ap.add_argument("--source", default="yahoo", choices=["yahoo", "csv", "synthetic"])
     ap.add_argument("--csv-dir")
     ap.add_argument("--config")

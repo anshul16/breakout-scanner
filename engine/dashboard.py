@@ -306,6 +306,10 @@ function initSignals() {
   $('tbody').addEventListener('click', e => { const tr = e.target.closest('tr.s'); if (!tr) return;
     openId = openId === tr.dataset.id ? null : tr.dataset.id; update(false); updQty();
     const o = document.querySelector('tr.open'); if (o) o.scrollIntoView({block: 'nearest'}); });
+  $('tbody').addEventListener('click', async e => { const b = e.target.closest('[data-copylv]'); if (!b) return; e.stopPropagation();
+    const s = S.find(x => x.id === b.dataset.copylv); const t0 = b.textContent;
+    try { await navigator.clipboard.writeText(levelsText(s)); b.textContent = 'Copied'; } catch (err) { b.textContent = 'Copy blocked'; }
+    setTimeout(() => b.textContent = t0, 1500); }, true);
   $('tbody').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr.s')) e.target.click(); });
   $('tbody').addEventListener('input', e => { if (e.target.id === 'cap') { CAP = +e.target.value; store.set('capital', CAP) }
     if (e.target.id === 'rp') { RISKP = +e.target.value; store.set('riskpct', RISKP) } updQty(); });
@@ -364,14 +368,20 @@ function renderControls() {
   $('v-risk').textContent = F.risk >= 20 ? 'any' : '≤ ' + F.risk + '%';
 }
 const COLS = [
-  ['name', 'Instrument', 'l'], ['tf', 'TF', 'l'], ['pname', 'Pattern', 'l'], ['dir', 'Signal', 'l'], ['age', 'Age / status', 'l'],
+  ['name', 'Instrument', 'l'], ['date', 'Signal date', 'l'], ['tf', 'TF', 'l'], ['pname', 'Pattern', 'l'], ['dir', 'Signal', 'l'], ['age', 'Age / status', 'l'],
   ['close', 'Close'], ['sl', 'Stop-loss'], ['t1', 'Target 1'], ['t2', 'Target 2'], ['rr1', 'R:R T1'], ['risk_pct', 'Risk %'],
   ['vol', 'Vol ×'], ['score', 'Score'], ['conf', 'Confidence'], ['exp', 'Exp. R']];
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fmtDate = v => { const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?/.exec(String(v || '')); if (!m) return String(v || '');
+  if (!m[4]) return `${+m[3]} ${MON[+m[2] - 1]} ${m[1]}`;
+  const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));  // intraday candles: shown in your own time zone
+  return t.toLocaleString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short'}); };
 const dirTag = d => d === 'LONG' ? '<span class="tag up up">▲ Breakout</span>' : '<span class="tag dn dn">▼ Breakdown</span>';
 const ageTxt = s => (s.age === 0 ? 'Latest bar' : s.age + ' bar' + (s.age > 1 ? 's' : '') + ' ago') + (s.status !== 'New' ? ' · ' + s.status : '');
 function rowHtml(s) {
   return `<tr class="s${s.id === openId ? ' open' : ''}" data-id="${esc(s.id)}" tabindex="0">
   <td class="l"><span class="nm">${esc(s.name)}</span><span class="sy">${esc(s.sym)} · ${esc(SEGL[s.segment] || s.segment)}${s.sector && !Object.values(SEGL).includes(s.sector) ? ' · ' + esc(s.sector) : ''}</span></td>
+  <td class="l">${esc(fmtDate(s.date))}</td>
   <td class="l">${esc(TFL[s.tf] || s.tf)}</td>
   <td class="l pat">${esc(s.pname)}${s.also.length ? `<span class="sy">+ ${esc(s.also.map(a => P[a] ? P[a].name : a).join(', '))}</span>` : ''}</td>
   <td class="l">${dirTag(s.dir)}${s.with_bias ? '' : '<span class="sy">against pattern bias</span>'}${s.tradable ? '' : '<span class="sy">intraday-only short</span>'}</td>
@@ -410,12 +420,15 @@ function detailRow(s) {
     <p class="sub" style="margin:8px 2px 0"><b>${esc(s.pname)}:</b> ${esc(P[s.pattern].rule)}</p></div>
   <div>
     <div class="big ${s.dir === 'LONG' ? 'up' : 'dn'}">${s.dir === 'LONG' ? '▲ Breakout' : '▼ Breakdown'} · ${s.conf == null ? 'no calibration' : num(s.conf, 0) + '% confidence'}</div>
-    <div class="sub" style="margin-bottom:10px">${esc(s.date)} · ${esc(TFL[s.tf])} · ${esc(ageTxt(s))}${s.age ? ` · last ${num(s.last)} (${sgn(s.move_r)}R since signal)` : ''}</div>
+    <div class="sub" style="margin-bottom:10px">Signal date ${esc(fmtDate(s.date))} · ${esc(TFL[s.tf])} · ${esc(ageTxt(s))}${s.age ? ` · last ${num(s.last)} (${sgn(s.move_r)}R since signal)` : ''}</div>
     ${s.tradable ? '' : '<div class="note">India cash-segment stock: short selling is intraday only. Use this breakdown as an exit/avoid signal, or trade it only if the stock has F&amp;O.</div>'}
     <div class="kv"><span>Entry (signal close)</span><b>${num(s.close)}</b><span>Broken level</span><b>${num(s.level)}</b>
       <span class="dn">Stop-loss</span><b class="dn">${num(s.sl)} (${num(s.risk_pct, 1)}%)</b><span class="up">Target 1</span><b class="up">${num(s.t1)} (${num(s.rr1, 1)}R)</b>
       <span class="up">Target 2</span><b class="up">${num(s.t2)} (${num(s.rr2, 1)}R)</b>
       <span>Targets based on</span><b>${esc(s.target_basis || '')}</b></div>
+    <div class="row" style="margin:12px 0 4px"><a class="btn" href="${esc(s.tv_url)}" target="_blank" rel="noopener" style="text-decoration:none">Open in TradingView ↗</a>
+      <button class="btn" data-copylv="${esc(s.id)}">Copy levels &amp; drawing points</button></div>
+    <div class="sub">${esc(s.tv)} · opens in your own TradingView login, on the same timeframe. Add the indicator <b>Breakout Scanner – Pattern Lines</b> (Indicators → My scripts) once and it draws the pattern lines and levels for you, or draw them yourself from the copied points.</div>
     <h3>Position size</h3>
     <div class="calc"><div><label for="cap">Capital</label><input type="number" id="cap" value="${CAP}"></div>
       <div><label for="rp">Risk per trade %</label><input type="number" id="rp" step="0.25" value="${RISKP}"></div></div>
@@ -430,6 +443,12 @@ function detailRow(s) {
       <span>Similar past trades</span><b>${s.n ?? '–'} (exp. ${num(s.exp)}R)</b>
       <span>Pattern out-of-sample</span><b>${st && st.oos_trades ? st.oos_trades + ' trades, ' + sgn(st.oos_expectancy_r) + 'R' : '–'}</b></div>
   </div></div></td></tr>`;
+}
+function levelsText(s) {
+  const f = v => num(v, v > 1000 ? 1 : 2);
+  return [`${s.name} (${s.tv}) · ${TFL[s.tf]} · ${s.pname} ${s.dir === 'LONG' ? 'breakout' : 'breakdown'} · ${fmtDate(s.date)}`,
+    `Entry ${f(s.close)} · Stop-loss ${f(s.sl)} · Target 1 ${f(s.t1)} · Target 2 ${f(s.t2)} · R:R ${num(s.rr1, 1)}`,
+    `Broken level ${f(s.level)}`, ...(s.drawing || [])].join('\n');
 }
 function updQty() {
   const s = S.find(x => x.id === openId); if (!s || !$('qty')) return;
@@ -447,7 +466,7 @@ function setView(v) { view = v; $('v-table').setAttribute('aria-pressed', v === 
   $('tablewrap').hidden = v !== 'table'; $('cards').hidden = v !== 'cards'; update(false); }
 const csvCell = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
 function sigCSV() {
-  const k = ['date', 'sym', 'name', 'segment', 'tf', 'pname', 'dir', 'age', 'status', 'close', 'level', 'sl', 't1', 't2', 'risk_pct', 'vol', 'rsi', 'score', 'conf', 'exp'];
+  const k = ['date', 'sym', 'name', 'tv', 'segment', 'tf', 'pname', 'dir', 'age', 'status', 'close', 'level', 'sl', 't1', 't2', 'risk_pct', 'vol', 'rsi', 'score', 'conf', 'exp'];
   return [k.join(','), ...rows.map(s => k.map(x => csvCell(s[x])).join(','))].join('\n');
 }
 function download(name, text) {
@@ -550,8 +569,8 @@ function renderLog() {
     ['entry', 'Entry'], ['sl', 'Stop-loss'], ['t1', 'Target 1'], ['t2', 'Target 2'], ['status', 'Status', 'l'], ['exit_time', 'Exit time', 'l'], ['exit', 'Exit'],
     ['r', 'Result R'], ['ret_pct', 'Return %'], ['open_r', 'Open R'], ['bars', 'Bars'], ['mfe_r', 'MFE R'], ['mae_r', 'MAE R'], ['t2_hit', 'T2 reached', 'l'], ['score', 'Score'], ['conf', 'Conf.']];
   $('log-t').innerHTML = `<thead><tr>${H.map(([k, t, c]) => `<th class="${c || ''}" data-s="${k}" aria-sort="${k === sk ? (sd < 0 ? 'descending' : 'ascending') : 'none'}">${t}</th>`).join('')}</tr></thead><tbody>` +
-    list.slice(0, LSHOW).map(r => `<tr><td class="l">${esc(r.signal_time)}${r.seen_age > 0 ? `<span class="sy">seen ${r.seen_age} bar${r.seen_age > 1 ? 's' : ''} late</span>` : ''}</td>
-      <td class="l"><span class="nm">${esc(r.name)}</span><span class="sy">${esc(SEGL[r.segment] || r.segment)}</span></td><td class="l">${esc(TFL[r.tf] || r.tf)}</td>
+    list.slice(0, LSHOW).map(r => `<tr><td class="l">${esc(fmtDate(r.signal_time))}${r.seen_age > 0 ? `<span class="sy">seen ${r.seen_age} bar${r.seen_age > 1 ? 's' : ''} late</span>` : ''}</td>
+      <td class="l"><span class="nm">${esc(r.name)}</span><span class="sy">${esc(SEGL[r.segment] || r.segment)}${r.tv_url ? ` · <a href="${esc(r.tv_url)}" target="_blank" rel="noopener">TradingView ↗</a>` : ''}</span></td><td class="l">${esc(TFL[r.tf] || r.tf)}</td>
       <td class="l pat">${esc(r.pname)}</td><td class="l">${dirTag(r.dir)}</td>
       <td>${num(r.entry)}</td><td class="dn">${num(r.sl)}</td><td class="up">${num(r.t1)}</td><td class="up">${num(r.t2)}</td>
       <td class="l"><span class="tag st-${esc(String(r.status).split(' ')[0])}">${esc(r.status)}</span></td><td class="l">${esc(r.exit_time || '')}</td><td>${num(r.exit)}</td>
@@ -707,7 +726,7 @@ function renderLogic() {
   const c = D.cfg, groups = uniq(Object.values(P).map(p => p.group));
   $('logic').innerHTML = `
   <h2>How a signal is produced</h2>
-  <ol><li><b>Universe.</b> India F&amp;O stocks, other Nifty 500 stocks (India cash), S&amp;P 500 + Nasdaq 100, the main commodity futures, the main Indian, US and global indices, and 15 large cryptocurrencies, on hourly, daily and weekly candles from Yahoo Finance.</li>
+  <ol><li><b>Universe.</b> India F&amp;O stocks, other Nifty 500 stocks (India cash), S&amp;P 500 + Nasdaq 100, the main commodity futures, the main Indian, US and global indices, and 15 large cryptocurrencies, on 4-hour, daily and weekly candles from Yahoo Finance. 4-hour candles split each exchange session into a morning and an afternoon candle (NSE 09:15–13:15 and 13:15–15:30 IST; NYSE 09:30–13:30 and 13:30–16:00 ET), and run on the clock (00:00, 04:00 … UTC) for crypto and commodities. Their volume is compared with the same half of the day on earlier days.</li>
   <li><b>Only finished candles.</b> A candle that's still forming (today's daily bar during market hours, the current hour, this week's bar before Friday's close) is ignored. That way a signal can't appear and then vanish.</li>
   <li><b>Liquidity filter (stocks).</b> Price ≥ ${c.min_price} and an average traded value of about ₹2 Cr or $20M a day.</li>
   <li><b>Swing points.</b> A swing high is the highest high of ${c.pivot_k} bars on each side, and a swing low is the mirror. A swing point only counts once those ${c.pivot_k} later bars exist, so nothing peeks at the future.</li>
@@ -729,7 +748,7 @@ function renderLogic() {
   <div class="scroll"><table class="cat"><tbody>${Object.entries(D.score_parts).map(([k, p]) => `<tr><td style="width:140px"><b>${esc(k.replace('_', ' '))}</b> · ${p.max}</td><td>${esc(p.text)}</td></tr>`).join('')}</tbody></table></div>
   <h2>Confidence % and the trade log</h2>
   <p>Every pattern is replayed over history. Entry is the next bar's open. If a bar touches both the stop and the target, the stop counts first. Costs are ${c.cost} bps per side, and trades close after ${c.hold} bars at most (daily). Confidence is the share of similar past signals (same timeframe, segment, pattern, direction and score band) that ended in profit. Small groups are pulled toward their broader average.</p>
-  <p>The <b>Trade log</b> applies exactly the same rules to every signal published from the day you set this up, so the <b>Performance</b> tab can show whether live results match history. “Seen late” marks hourly signals that formed between two scheduled runs. The entry assumed is still the next candle's open, so filter on “caught on their latest bar” for the fairest live numbers.</p>
+  <p>The <b>Trade log</b> applies exactly the same rules to every signal published from the day you set this up, so the <b>Performance</b> tab can show whether live results match history. “Seen late” marks 4-hour signals that formed between two scheduled runs. The entry assumed is still the next candle's open, so filter on “caught on their latest bar” for the fairest live numbers.</p>
   <div class="note">Honest breakout systems win roughly 35–55% of the time. They make money because winners are bigger than losers (1R). Positive expectancy matters more than a high win rate.</div>
   <h2>Segments and shorting</h2>
   <ul><li><b>India F&amp;O</b>: breakdowns can be traded with stock futures or puts.</li><li><b>India cash</b>: no overnight short selling, so breakdowns are marked “intraday-only short”. Treat them as warnings to exit or avoid.</li>

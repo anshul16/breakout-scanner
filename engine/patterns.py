@@ -92,7 +92,11 @@ def prepare(df: pd.DataFrame, cfg, bench_close: pd.Series | None = None, liquidi
     has_vol = d["Volume"].tail(250).median() > 0
     d.attrs["has_volume"] = bool(has_vol)
     if has_vol:
-        vavg = d["Volume"].rolling(cfg.vol_avg_period).mean().shift(1)
+        if "slot" in d:  # intraday candles: compare with the same time-of-day slot on earlier days
+            per_slot = max(cfg.vol_avg_period // max(d["slot"].nunique(), 1), 10)
+            vavg = d.groupby("slot")["Volume"].transform(lambda v: v.rolling(per_slot).mean().shift(1))
+        else:
+            vavg = d["Volume"].rolling(cfg.vol_avg_period).mean().shift(1)
         d["vol_ratio"] = d["Volume"] / vavg.replace(0, np.nan)
         d["turnover"] = (c * d["Volume"]).rolling(cfg.vol_avg_period).mean() if liquidity else np.inf
     else:  # indices on Yahoo often carry no volume
