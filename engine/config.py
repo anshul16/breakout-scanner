@@ -90,7 +90,13 @@ class Config:
     stop_buffer_atr: float = 0.1
     max_stop_atr: float = 2.5
     min_stop_atr: float = 0.75
-    target_r: float = 2.0
+    target_mode: str = "pattern"        # "pattern" = measured move from the pattern; "r" = fixed R multiples
+    t1_mult: float = 1.0                # T1 = broken level + 1.0 x pattern height
+    t2_mult: float = 1.618              # T2 = broken level + 1.618 x pattern height
+    flag_t1_frac: float = 0.5           # flags/pennants: T1 = half the pole, T2 = the full pole
+    stop_pattern_frac: float = 0.5      # stop never more than half the pattern height back inside it
+    min_rr: float = 1.0                 # skip signals whose T1 is closer than 1 x risk
+    target_r: float = 2.0               # fallback (no pattern height, or target_mode "r")
     max_hold_bars: int = 20
 
     # ---- backtest ----------------------------------------------------------

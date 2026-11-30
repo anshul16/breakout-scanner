@@ -36,7 +36,7 @@ PATTERNS = {
                          "first close below the trough (neckline)."),
     "BULL_FLAG": dict(name="Bull flag", group="Continuation", bias=1,
                       rule="A sharp rise of at least 4 ATR (the pole), then a short (≤25 bars) flat or down-sloping "
-                           "channel/wedge. Signal: close above the flag's upper line. Target: pole height added to the break."),
+                           "channel/wedge. Signal: close above the flag's upper line. Targets: half the pole (T1) and the full pole (T2) from the break."),
     "BEAR_FLAG": dict(name="Bear flag", group="Continuation", bias=-1,
                       rule="A sharp fall of at least 4 ATR, then a short flat or up-sloping channel. Signal: close below "
                            "the flag's lower line."),
@@ -77,7 +77,8 @@ PATTERNS = {
                       rule="A falling resistance line through the last two lower swing highs (or rising support through two "
                            "higher swing lows) that price has respected. Signal: first close through it."),
     "HL52": dict(name="52-week high / low", group="Levels & lines", bias=0,
-                 rule="First close above the highest high (or below the lowest low) of the last 52 weeks on 1.3× volume."),
+                 rule="First close above the highest high (or below the lowest low) of the last 52 weeks on 1.3× volume. "
+                      "Target: the height of the base of the last 20 bars, projected from the break."),
 }
 PRIORITY = list(PATTERNS)  # order above = which label wins when several fire on the same bar
 
@@ -412,7 +413,10 @@ def detect_sr(d, cfg):
             if broke:
                 if liquid[t] and vok[t] and A[t] > 0:
                     m = st["members"]
-                    out.append(_sig(t, "SR_LEVEL", dirn, lv, _recent_extreme(H, L, t, min(m), dirn), None,
+                    first = min(m)
+                    rng_h = (lv - L[first:t].min()) if dirn == LONG else (H[first:t].max() - lv)
+                    out.append(_sig(t, "SR_LEVEL", dirn, lv, _recent_extreme(H, L, t, min(m), dirn),
+                                    lv + dirn * rng_h if rng_h > 0 else None,
                                     float(np.clip(len(m) * 2.5, 0, 10)), lines=[(min(m), lv, t, lv)],
                                     points=[(p, P[p]) for p in m]))
                 st = None
@@ -482,7 +486,10 @@ def detect_trendline(d, cfg):
                 else:
                     ok = np.all(C[p1:t] >= line * (1 - tol)) and C[t] < lt * (1 - buf) and C[t - 1] >= line[-1]
                 if ok:
-                    height = (v1 - L[p1:t].min()) if dirn == LONG else (H[p1:t].max() - v1)
+                    # height = the widest gap between the line and price while the line held
+                    xs = np.arange(p1, t)
+                    ln = v1 + slope * (xs - p1)
+                    height = float(np.max(ln - L[p1:t])) if dirn == LONG else float(np.max(H[p1:t] - ln))
                     out.append(_sig(t, "TRENDLINE", dirn, lt, _recent_extreme(H, L, t, p2, dirn, 10),
                                     lt + dirn * height, float(np.clip((t - p1) / 80, 0, 1) * 10),
                                     lines=[(p1, v1, t, lt)], points=[(p1, v1), (p2, v2)]))
@@ -505,7 +512,9 @@ def detect_52w(d, cfg):
     for dirn, mask, lvl in ((LONG, up, hi), (SHORT, dn, lo)):
         for i in np.flatnonzero(mask):
             v = lvl.iat[i]
-            out.append(_sig(i, "HL52", dirn, v, _recent_extreme(H, L, i, i - 10, dirn, 10), None, 6.0,
+            base = L[max(0, i - cfg.box_lookback):i].min() if dirn == LONG else H[max(0, i - cfg.box_lookback):i].max()
+            h = (v - base) * dirn  # measured move of the base just under the 52-week high (above the low)
+            out.append(_sig(i, "HL52", dirn, v, _recent_extreme(H, L, i, i - 10, dirn, 10), v + dirn * h if h > 0 else None, 6.0,
                             lines=[(max(0, i - 60), v, i, v)]))
     return out
 
@@ -516,24 +525,46 @@ DETECTORS = [detect_hs, detect_double, detect_geometric, detect_sr, detect_box, 
 # --------------------------------------------------------------------------
 # levels and scoring
 # --------------------------------------------------------------------------
-def make_levels(direction, close, a, struct_stop, measured, cfg):
-    if direction == LONG:
-        sl = struct_stop - cfg.stop_buffer_atr * a
+FLAGS = ("BULL_FLAG", "BEAR_FLAG", "PENNANT")
+
+
+def make_levels(direction, close, level, a, struct_stop, measured, cfg, pattern=""):
+    """Stop-loss and targets.
+
+    Stop  : just beyond the recent swing, but never deeper than `stop_pattern_frac` (half) of the pattern
+            back inside the pattern, then kept between min_stop_atr and max_stop_atr ATR from the close.
+    Target: pattern-based (classic measured move) when the pattern has a height:
+            T1 = broken level + 1.0 x height, T2 = broken level + 1.618 x height.
+            Flags/pennants use the pole: T1 = half the pole, T2 = the full pole.
+            Patterns without a height (52-week high/low) fall back to 2R / 3.5R.
+    Returns None when T1 offers less than `min_rr` x risk (not worth taking)."""
+    d = direction
+    height = abs(measured - level) if measured is not None else None
+    sl = struct_stop - d * cfg.stop_buffer_atr * a
+    if height and cfg.target_mode == "pattern":
+        mid = level - d * cfg.stop_pattern_frac * height
+        sl = max(sl, mid) if d == LONG else min(sl, mid)  # the tighter of swing and pattern middle
+    if d == LONG:
         sl = min(max(sl, close - cfg.max_stop_atr * a), close - cfg.min_stop_atr * a)
-        risk = close - sl
-        t1 = close + cfg.target_r * risk
-        t2 = close + (cfg.target_r + 1.5) * risk
-        if measured is not None and measured > t1:
-            t2 = max(t2, measured)
     else:
-        sl = struct_stop + cfg.stop_buffer_atr * a
         sl = max(min(sl, close + cfg.max_stop_atr * a), close + cfg.min_stop_atr * a)
-        risk = sl - close
-        t1 = close - cfg.target_r * risk
-        t2 = close - (cfg.target_r + 1.5) * risk
-        if measured is not None and measured < t1:
-            t2 = min(t2, measured)
-        t2 = max(t2, close * 0.05)
+    risk = abs(close - sl)
+    if height and cfg.target_mode == "pattern":
+        if pattern in FLAGS:
+            t1 = level + d * height * cfg.flag_t1_frac
+            t2 = level + d * height
+        else:
+            t1 = level + d * height * cfg.t1_mult
+            t2 = level + d * height * cfg.t2_mult
+    else:
+        t1 = close + d * cfg.target_r * risk
+        t2 = close + d * (cfg.target_r + 1.5) * risk
+    if d == SHORT:
+        t1, t2 = max(t1, close * 0.05), max(t2, close * 0.03)
+    if (t1 - close) * d < cfg.min_rr * risk:
+        return None
+    if (t2 - t1) * d <= 0:
+        t2 = t1 + d * 0.5 * abs(t1 - close)
     return sl, t1, t2
 
 
@@ -596,12 +627,17 @@ def detect_all(d: pd.DataFrame, cfg) -> list[dict]:
         s = dict(group[0])
         row = d.iloc[i]
         close, a = float(row["Close"]), float(row["atr"])
-        sl, t1, t2 = make_levels(direction, close, a, s["struct_stop"], s["measured"], cfg)
+        lv = make_levels(direction, close, s["level"], a, s["struct_stop"], s["measured"], cfg, s["pattern"])
+        if lv is None:  # target too close to be worth the risk
+            continue
+        sl, t1, t2 = lv
         feats = score_signal(row, direction, s)
         also = list(dict.fromkeys(g["pattern"] for g in group[1:] if g["pattern"] != s["pattern"]))
         feats["confluence"] = min(5.0 * len(also), 10.0)
         score = sum(feats.values())
         s.update(date=d.index[i], close=close, atr=a, sl=float(sl), t1=float(t1), t2=float(t2),
+                 rr1=round(abs(t1 - close) / abs(close - sl), 2),
+                 target_basis="pattern height" if s["measured"] is not None and cfg.target_mode == "pattern" else "R-multiple",
                  score=round(min(score, 100.0), 1), features=feats, also=also,
                  with_bias=s["bias"] == 0 or s["bias"] == direction,
                  trend_ok=None if np.isnan(row["ema200"]) else bool((row["Close"] > row["ema200"]) == (direction == LONG)),

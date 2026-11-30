@@ -17,7 +17,7 @@ def _box_breakout_frame():
     """250 bars of uptrend, a tight 25-bar box, then a high-volume breakout."""
     n = 300
     idx = pd.bdate_range("2022-01-03", periods=n)
-    close = np.concatenate([np.linspace(50, 100, 260), 100 + np.sin(np.arange(39)) * 0.8, [104.0]])
+    close = np.concatenate([np.linspace(50, 100, 260), 100 + np.sin(np.arange(39)) * 0.8, [102.0]])
     open_ = np.r_[close[0], close[:-1]]
     high = np.maximum(open_, close) + 0.6
     low = np.minimum(open_, close) - 0.6
@@ -35,7 +35,11 @@ def test_box_breakout_detected_with_sane_levels():
     s = sigs[0]
     assert s["direction"] == LONG and "TIGHT_BASE" in [s["pattern"]] + s["also"]
     assert s["sl"] < s["level"] < s["close"] < s["t1"] < s["t2"]
-    assert abs((s["t1"] - s["close"]) / (s["close"] - s["sl"]) - cfg.target_r) < 1e-9
+    h = abs(s["measured"] - s["level"])
+    assert abs(s["t1"] - (s["level"] + h)) < 1e-9                # T1 = broken level + pattern height
+    assert abs(s["t2"] - (s["level"] + cfg.t2_mult * h)) < 1e-9  # T2 = broken level + 1.618 x height
+    assert s["sl"] >= s["level"] - 0.5 * h - 1e-9 or s["close"] - s["sl"] <= cfg.min_stop_atr * s["atr"] + 1e-9
+    assert (s["t1"] - s["close"]) >= cfg.min_rr * (s["close"] - s["sl"]) - 1e-9
 
 
 def test_no_lookahead_on_random_walk():

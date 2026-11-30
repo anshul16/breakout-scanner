@@ -17,7 +17,8 @@ def build_payload(records, regime, stats, cfg, meta):
         patterns={k: dict(name=v["name"], group=v["group"], bias=v["bias"], rule=v["rule"]) for k, v in PATTERNS.items()},
         score_parts={k: dict(max=v[0], text=v[1]) for k, v in SCORE_PARTS.items()},
         tfs={k: v["label"] for k, v in TIMEFRAMES.items()},
-        cfg=dict(target_r=cfg.target_r, max_stop_atr=cfg.max_stop_atr, min_stop_atr=cfg.min_stop_atr,
+        cfg=dict(target_r=cfg.target_r, target_mode=cfg.target_mode, t1_mult=cfg.t1_mult, t2_mult=cfg.t2_mult,
+                 stop_frac=cfg.stop_pattern_frac, min_rr=cfg.min_rr, flag_t1=cfg.flag_t1_frac, max_stop_atr=cfg.max_stop_atr, min_stop_atr=cfg.min_stop_atr,
                  stop_buffer_atr=cfg.stop_buffer_atr, buffer=cfg.breakout_buffer * 100, pivot_k=cfg.pivot_k,
                  vol=cfg.pattern_vol_ratio, box_vol=cfg.box_vol_ratio, cost=cfg.cost_bps_per_side,
                  hold=cfg.max_hold_bars, oos=int(cfg.oos_fraction * 100), min_price=cfg.min_price,
@@ -364,7 +365,7 @@ function renderControls() {
 }
 const COLS = [
   ['name', 'Instrument', 'l'], ['tf', 'TF', 'l'], ['pname', 'Pattern', 'l'], ['dir', 'Signal', 'l'], ['age', 'Age / status', 'l'],
-  ['close', 'Close'], ['sl', 'Stop-loss'], ['t1', 'Target 1'], ['t2', 'Target 2'], ['risk_pct', 'Risk %'],
+  ['close', 'Close'], ['sl', 'Stop-loss'], ['t1', 'Target 1'], ['t2', 'Target 2'], ['rr1', 'R:R T1'], ['risk_pct', 'Risk %'],
   ['vol', 'Vol ×'], ['score', 'Score'], ['conf', 'Confidence'], ['exp', 'Exp. R']];
 const dirTag = d => d === 'LONG' ? '<span class="tag up up">▲ Breakout</span>' : '<span class="tag dn dn">▼ Breakdown</span>';
 const ageTxt = s => (s.age === 0 ? 'Latest bar' : s.age + ' bar' + (s.age > 1 ? 's' : '') + ' ago') + (s.status !== 'New' ? ' · ' + s.status : '');
@@ -376,7 +377,7 @@ function rowHtml(s) {
   <td class="l">${dirTag(s.dir)}${s.with_bias ? '' : '<span class="sy">against pattern bias</span>'}${s.tradable ? '' : '<span class="sy">intraday-only short</span>'}</td>
   <td class="l">${esc(ageTxt(s))}</td>
   <td>${num(s.close)}</td><td class="dn">${num(s.sl)}</td><td class="up">${num(s.t1)}</td><td class="up">${num(s.t2)}</td>
-  <td>${num(s.risk_pct, 1)}</td><td>${num(s.vol, 1)}</td><td>${num(s.score, 0)}</td>
+  <td>${num(s.rr1, 1)}</td><td>${num(s.risk_pct, 1)}</td><td>${num(s.vol, 1)}</td><td>${num(s.score, 0)}</td>
   <td class="conf">${s.conf == null ? '–' : num(s.conf, 0) + '%'}</td><td class="${s.exp > 0 ? 'up' : s.exp < 0 ? 'dn' : ''}">${num(s.exp)}</td></tr>`;
 }
 function sortedRows() {
@@ -412,8 +413,9 @@ function detailRow(s) {
     <div class="sub" style="margin-bottom:10px">${esc(s.date)} · ${esc(TFL[s.tf])} · ${esc(ageTxt(s))}${s.age ? ` · last ${num(s.last)} (${sgn(s.move_r)}R since signal)` : ''}</div>
     ${s.tradable ? '' : '<div class="note">India cash-segment stock: short selling is intraday only. Use this breakdown as an exit/avoid signal, or trade it only if the stock has F&amp;O.</div>'}
     <div class="kv"><span>Entry (signal close)</span><b>${num(s.close)}</b><span>Broken level</span><b>${num(s.level)}</b>
-      <span class="dn">Stop-loss</span><b class="dn">${num(s.sl)} (${num(s.risk_pct, 1)}%)</b><span class="up">Target 1 (${D.cfg.target_r}R)</span><b class="up">${num(s.t1)}</b>
-      <span class="up">Target 2</span><b class="up">${num(s.t2)} (${num(s.rr2, 1)}R)</b></div>
+      <span class="dn">Stop-loss</span><b class="dn">${num(s.sl)} (${num(s.risk_pct, 1)}%)</b><span class="up">Target 1</span><b class="up">${num(s.t1)} (${num(s.rr1, 1)}R)</b>
+      <span class="up">Target 2</span><b class="up">${num(s.t2)} (${num(s.rr2, 1)}R)</b>
+      <span>Targets based on</span><b>${esc(s.target_basis || '')}</b></div>
     <h3>Position size</h3>
     <div class="calc"><div><label for="cap">Capital</label><input type="number" id="cap" value="${CAP}"></div>
       <div><label for="rp">Risk per trade %</label><input type="number" id="rp" step="0.25" value="${RISKP}"></div></div>
@@ -716,15 +718,19 @@ function renderLogic() {
   ${groups.map(g => `<h3>${esc(g)}</h3><div class="scroll"><table class="cat"><tbody>${Object.entries(P).filter(([, p]) => p.group === g).map(([, p]) =>
     `<tr><td style="width:190px"><b>${esc(p.name)}</b><br><span class="sub">${p.bias > 0 ? 'usually bullish' : p.bias < 0 ? 'usually bearish' : 'either way'}</span></td><td>${esc(p.rule)}</td></tr>`).join('')}</tbody></table></div>`).join('')}
   <h2>Stop-loss and targets</h2>
-  <ul><li><b>Stop-loss</b> is just beyond the most recent swing, plus ${c.stop_buffer_atr} ATR. It's always kept between ${c.min_stop_atr} and ${c.max_stop_atr} ATR from entry. ATR is the average bar range.</li>
-  <li><b>Target 1</b> = entry ± ${c.target_r} × risk. The backtest, the confidence % and the trade log all measure this target.</li>
-  <li><b>Target 2</b> = the classic measured move (pattern height projected from the break) or 3.5R, whichever is further.</li></ul>
+  <p>Targets come from the pattern's own size (its <b>height</b>), the classic “measured move”:</p>
+  <ul><li><b>Height</b> = the channel or rectangle width; the widest part of a triangle or wedge; the depth of a double top or bottom; head to neckline for head &amp; shoulders; the box for a tight base; the range under a horizontal level; the widest line-to-price gap for a trendline; and the pole for flags and pennants.</li>
+  <li><b>Target 1</b> = the broken line + ${c.t1_mult} × height. For flags and pennants it's ${c.flag_t1} × the pole. The backtest, the confidence % and the trade log all measure this target.</li>
+  <li><b>Target 2</b> = the broken line + ${c.t2_mult} × height. For flags and pennants it's the full pole.</li>
+  <li><b>52-week high/low</b> uses the base of the last 20 bars under the high (or above the low) as its height. A trendline break uses the widest gap between the line and price while the line held.</li>
+  <li><b>Stop-loss</b> is just beyond the most recent swing (plus ${c.stop_buffer_atr} ATR), but never more than ${c.stop_frac * 100}% of the height back inside the pattern. If price falls back to the middle of the pattern, the breakout has failed. It's always kept between ${c.min_stop_atr} and ${c.max_stop_atr} ATR from entry. ATR is the average bar range.</li>
+  <li>Signals whose Target 1 is less than ${c.min_rr}× the risk are skipped. The pattern is too small relative to a sensible stop to be worth the trade. The <b>R:R T1</b> column shows each signal's reward-to-risk.</li></ul>
   <h2>Score (0–100)</h2>
   <div class="scroll"><table class="cat"><tbody>${Object.entries(D.score_parts).map(([k, p]) => `<tr><td style="width:140px"><b>${esc(k.replace('_', ' '))}</b> · ${p.max}</td><td>${esc(p.text)}</td></tr>`).join('')}</tbody></table></div>
   <h2>Confidence % and the trade log</h2>
   <p>Every pattern is replayed over history. Entry is the next bar's open. If a bar touches both the stop and the target, the stop counts first. Costs are ${c.cost} bps per side, and trades close after ${c.hold} bars at most (daily). Confidence is the share of similar past signals (same timeframe, segment, pattern, direction and score band) that ended in profit. Small groups are pulled toward their broader average.</p>
   <p>The <b>Trade log</b> applies exactly the same rules to every signal published from the day you set this up, so the <b>Performance</b> tab can show whether live results match history. “Seen late” marks hourly signals that formed between two scheduled runs. The entry assumed is still the next candle's open, so filter on “caught on their latest bar” for the fairest live numbers.</p>
-  <div class="note">Honest breakout systems win roughly 35–55% of the time. They make money because winners (about ${c.target_r}R) are bigger than losers (about 1R). Positive expectancy matters more than a high win rate.</div>
+  <div class="note">Honest breakout systems win roughly 35–55% of the time. They make money because winners are bigger than losers (1R). Positive expectancy matters more than a high win rate.</div>
   <h2>Segments and shorting</h2>
   <ul><li><b>India F&amp;O</b>: breakdowns can be traded with stock futures or puts.</li><li><b>India cash</b>: no overnight short selling, so breakdowns are marked “intraday-only short”. Treat them as warnings to exit or avoid.</li>
   <li><b>Commodities</b> are COMEX/NYMEX/CBOT futures in USD. MCX contracts track them closely but trade in INR, at different hours. <b>Crypto</b> trades around the clock, and its “daily” candle is the UTC day.</li></ul>
