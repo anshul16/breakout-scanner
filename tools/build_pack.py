@@ -162,11 +162,18 @@ def render(sig, out, company):
     plt.close(fig)
 
 
+def pattern_name(sig):
+    """Direction-aware pattern wording, e.g. '52-week high' for breakouts, '52-week low' for breakdowns."""
+    if sig.get("pattern") == "HL52":
+        return "Fresh 52-week high" if sig["dir"] == "LONG" else "Fresh 52-week low"
+    return sig["pname"]
+
+
 def caption(sig, company):
     long = sig["dir"] == "LONG"
     tick = sig.get("tv", sig["name"]).split(":")[-1]
     vol = f" on {sig['vol']:.1f}× normal volume" if sig.get("vol") else ""
-    reason = f"{sig['pname']}{vol}."
+    reason = f"{pattern_name(sig)}{vol}."
     return "\n".join([
         f"📊 {company} ({tick})",
         f"{'🟢 Breakout above' if long else '🔴 Breakdown below'}: {f2(sig['level'])}",
@@ -213,7 +220,7 @@ def main():
         img = os.path.join(a.out, f"{i:02d}_{s['name']}_{s['tf']}.png")
         render(s, img, company)
         cap = caption(s, company)
-        items.append(dict(n=i, sym=s["sym"], company=company, tf=s["tf"], dir=s["dir"], pattern=s["pname"],
+        items.append(dict(n=i, sym=s["sym"], company=company, tf=s["tf"], dir=s["dir"], pattern=pattern_name(s),
                           level=s["level"], t1=s["t1"], t2=s["t2"], invalid=s["sl"], last=s["last"], date=s["date"],
                           conf=s["conf"], vol=s.get("vol"), sector=s.get("sector"), history=p["note"], tag=p["tag"],
                           image=img, caption=cap))
