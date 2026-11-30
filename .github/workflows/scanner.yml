@@ -5,9 +5,9 @@ name: scanner
 on:
   schedule:
     - cron: "20 1 * * *"     # 06:50 IST / 01:20 UTC - after the US close and the crypto daily close
-    - cron: "20 6 * * 1-5"   # 11:50 IST - India mid-session (hourly candles)
+    - cron: "5 8 * * 1-5"   # 11:50 IST - India mid-session (hourly candles)
     - cron: "50 10 * * 1-5"  # 16:20 IST - after the NSE close
-    - cron: "20 16 * * 1-5"  # US morning (hourly candles)
+    - cron: "45 18 * * 1-5"  # US morning (hourly candles)
     - cron: "40 21 * * 1-5"  # after the NYSE close
     - cron: "20 13 * * 0,6"  # weekend crypto
     - cron: "0 3 * * 0"      # Sunday - refresh the backtest + confidence calibration
@@ -30,7 +30,7 @@ concurrency:
 
 env:
   UNIVERSE: ${{ vars.UNIVERSE || 'all' }}
-  TIMEFRAMES: ${{ vars.TIMEFRAMES || '1h,1d,1wk' }}
+  TIMEFRAMES: ${{ vars.TIMEFRAMES || '4h,1d,1wk' }}
 
 jobs:
   run:
